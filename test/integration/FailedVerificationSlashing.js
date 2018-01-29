@@ -10,7 +10,6 @@ const BondingManager = artifacts.require("BondingManager")
 const JobsManager = artifacts.require("JobsManager")
 const AdjustableRoundsManager = artifacts.require("AdjustableRoundsManager")
 const LivepeerVerifier = artifacts.require("LivepeerVerifier")
-const Minter = artifacts.require("Minter")
 const LivepeerToken = artifacts.require("LivepeerToken")
 const LivepeerTokenFaucet = artifacts.require("LivepeerTokenFaucet")
 
@@ -21,7 +20,6 @@ contract("FailedVerificationSlashing", accounts => {
     let jobsManager
     let token
     let verifier
-    let minter
 
     let transcoder
     let delegator1
@@ -59,9 +57,6 @@ contract("FailedVerificationSlashing", accounts => {
 
         // Whitelist a solver address
         await verifier.addSolver(solver)
-
-        const minterAddr = await controller.getContract(contractId("Minter"))
-        minter = await Minter.at(minterAddr)
 
         const tokenAddr = await controller.getContract(contractId("LivepeerToken"))
         token = await LivepeerToken.at(tokenAddr)
@@ -127,7 +122,7 @@ contract("FailedVerificationSlashing", accounts => {
         // Build merkle tree
         const merkleTree = new MerkleTree(tReceiptHashes)
 
-        const minterStartBalance = await token.balanceOf(minter.address)
+        const tokenStartSupply = await token.totalSupply.call()
 
         await jobsManager.claimWork(0, [0, 3], merkleTree.getHexRoot(), {from: transcoder})
         // Mine the claim block and the claim block + 1
@@ -140,13 +135,28 @@ contract("FailedVerificationSlashing", accounts => {
         const failedVerificationSlashAmount = await jobsManager.failedVerificationSlashAmount.call()
         const penalty = Math.floor((1000 * failedVerificationSlashAmount.toNumber()) / 1000000)
         const expTransStakeRemaining = 1000 - penalty
-        const minterEndBalance = await token.balanceOf(minter.address)
-        const burned = minterStartBalance.sub(minterEndBalance).toNumber()
+        const expDelegatedStakeRemaining = (1000 + 1000 + 1000) - penalty
+        const expTotalBondedRemaining = expDelegatedStakeRemaining
+        const tokenEndSupply = await token.totalSupply.call()
+        const burned = tokenStartSupply.sub(tokenEndSupply).toNumber()
         const trans = await bondingManager.getDelegator(transcoder)
 
         assert.isNotOk(await bondingManager.isActiveTranscoder(transcoder, currentRound), "transcoder should be inactive")
         assert.equal(await bondingManager.transcoderStatus(transcoder), 0, "transcoder should not be registered")
         assert.equal(trans[0], expTransStakeRemaining, "wrong transcoder stake remaining")
+        assert.equal(trans[3], expDelegatedStakeRemaining, "wrong delegated stake remaining")
         assert.equal(burned, penalty, "wrong amount burned")
+
+        // Check that the broadcaster was refunded
+        assert.equal((await jobsManager.getJob(0))[8], 0, "job escrow should be 0")
+        assert.equal((await jobsManager.broadcasters.call(broadcaster))[0], 1000)
+
+        // Check that the total stake for the round is updated
+        // activeTranscoderSet.call(round) only returns the active stake and not the array of transcoder addresses
+        // because Solidity does not return nested arrays in structs
+        assert.equal(await bondingManager.activeTranscoderSet.call(currentRound), 0, "wrong active stake remaining")
+
+        // Check that the total tokens bonded is updated
+        assert.equal(await bondingManager.getTotalBonded(), expTotalBondedRemaining, "wrong total bonded amount")
     })
 })
