@@ -577,7 +577,7 @@ contract BondingManager is ManagerProxyTarget, IBondingManager {
 
         EarningsPool.Data storage earningsPool = t.earningsPoolPerRound[_round];
         // Add fees to fee pool
-        earningsPool.feePool = earningsPool.feePool.add(_fees);
+        earningsPool.addToFeePool(_fees);
     }
 
     /**
@@ -840,12 +840,15 @@ contract BondingManager is ManagerProxyTarget, IBondingManager {
     )
         public
         view
-        returns (uint256 rewardPool, uint256 feePool, uint256 totalStake, uint256 claimableStake)
+        returns (uint256 rewardPool, uint256 feePool, uint256 transcoderRewardPool, uint256 transcoderFeePool, bool hasTranscoderRewardFeePool, uint256 totalStake, uint256 claimableStake)
     {
         EarningsPool.Data storage earningsPool = transcoders[_transcoder].earningsPoolPerRound[_round];
 
         rewardPool = earningsPool.rewardPool;
         feePool = earningsPool.feePool;
+        transcoderRewardPool = earningsPool.transcoderRewardPool;
+        transcoderFeePool = earningsPool.transcoderFeePool;
+        hasTranscoderRewardFeePool = earningsPool.hasTranscoderRewardFeePool;
         totalStake = earningsPool.totalStake;
         claimableStake = earningsPool.claimableStake;
     }
@@ -991,7 +994,7 @@ contract BondingManager is ManagerProxyTarget, IBondingManager {
 
         EarningsPool.Data storage earningsPool = t.earningsPoolPerRound[_round];
         // Add rewards to reward pool
-        earningsPool.rewardPool = earningsPool.rewardPool.add(_rewards);
+        earningsPool.addToRewardPool(_rewards);
         // Update transcoder's delegated amount with rewards
         del.delegatedAmount = del.delegatedAmount.add(_rewards);
         // Update transcoder's total stake with rewards
